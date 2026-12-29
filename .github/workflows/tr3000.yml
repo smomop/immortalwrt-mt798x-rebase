@@ -104,13 +104,15 @@ jobs:
             echo '::error::Unexpected driver, VPN or proxy package selected'
             exit 1
           fi
-      - name: Set hostname, keep radios off until local setup and bind USB WAN
+      - name: Set hostname, enable dual-band WPA2 and bind USB WAN
         run: |
           mkdir -p files/etc/init.d files/etc/rc.d files/etc/uci-defaults files/etc/hotplug.d/net files/usr/sbin
           radio=package/mtk/applications/mtwifi-cfg-ucode/files/lib/wifi/mtwifi.uc
-          sed -i 's/"type": "mtwifi",/"type": "mtwifi", "disabled": "1",/;s/"ssid": defs.ssid,/"ssid": "upupup",/' "$radio"
-          grep -F '"type": "mtwifi", "disabled": "1"' "$radio"
+          # Public factory defaults. Only affect newly generated MTWiFi sections.
+          sed -i 's/"type": "mtwifi",/"type": "mtwifi", "disabled": "0",/;s/"ssid": defs.ssid,/"ssid": "upupup",/;s/"encryption": "none"/"encryption": "psk2", "key": "1234567890", "disabled": "0"/' "$radio"
+          grep -F '"type": "mtwifi", "disabled": "0"' "$radio"
           grep -F '"ssid": "upupup"' "$radio"
+          grep -F '"encryption": "psk2", "key": "1234567890", "disabled": "0"' "$radio"
           cat > files/usr/sbin/tr3000-usb <<'EOF'
           #!/bin/sh
           # MT7981 HNAT and hnat-detect both require a usb/eth/wwan prefix.
@@ -235,7 +237,7 @@ jobs:
           cat > notes.md <<EOF
           仅适用于 Cudy TR3000 V1 128 MB 闪存、112 MiB U-Boot 改版分区。仅限 cudy_tr3000-v1-mtkuboot。请勿用于原厂分区、OpenWrt ITB 分区或 256 MB 版。不要强制跨机型升级。
 
-          MTWiFi、MTK HNAT、按键控制、Argon、F50 USB 联网、IPv6、Nikki 和 Mihomo。首次全新安装请用网线连接 192.168.6.1，先设置管理密码和无线加密，再开启无线。
+          MTWiFi、MTK HNAT、按键控制、Argon、F50 USB 联网、IPv6、Nikki 和 Mihomo。全新安装默认开启双频 WiFi，SSID 为 upupup，出厂密码为 1234567890。请在可信环境中访问 192.168.6.1，立即设置管理密码并更换无线密码。
 
           请核对 SHA256SUMS。自动构建，未经实机验证。
           [构建记录](https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)
