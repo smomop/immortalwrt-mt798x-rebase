@@ -91,6 +91,9 @@ jobs:
           ./scripts/diffconfig.sh > tr3000.config
           grep -Fx 'CONFIG_TARGET_mediatek_filogic_DEVICE_cudy_tr3000-v1-mtkuboot=y' .config
           grep -Fx 'CONFIG_MTK_WIFI_DRIVER=y' .config
+          grep -Fx 'CONFIG_MTK_DOT11R_FT_SUPPORT=y' .config
+          grep -Fx 'CONFIG_MTK_WPA3_SUPPORT=y' .config
+          grep -Fx 'CONFIG_MTK_DOT11W_PMF_SUPPORT=y' .config
           grep -Fx 'CONFIG_IPV6=y' .config
           grep -Fx 'CONFIG_MTK_FIRST_IF_MT7981=y' .config
           grep -Fx 'CONFIG_MTK_MT_WIFI_DRIVER_VERSION_7673=y' .config
@@ -104,15 +107,55 @@ jobs:
             echo '::error::Unexpected driver, VPN or proxy package selected'
             exit 1
           fi
-      - name: Set hostname, enable dual-band WPA2 and bind USB WAN
+      - name: Set hostname, enable dual-band WPA2/WPA3 with 802.11r and bind USB WAN
         run: |
           mkdir -p files/etc/init.d files/etc/rc.d files/etc/uci-defaults files/etc/hotplug.d/net files/usr/sbin
           radio=package/mtk/applications/mtwifi-cfg-ucode/files/lib/wifi/mtwifi.uc
+          # Pass the AP flag through netifd and the MTWiFi DAT converter.
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          apps = Path('package/mtk/applications')
+          share = apps / 'mtwifi-cfg-ucode/files/usr/share'
+          schema = share / 'schema/mtwifi'
+          def read(path):
+              return json.loads(path.read_text())
+          def save(path, data):
+              path.write_text(json.dumps(data, indent=4) + chr(10))
+          def insert(path, anchor, line):
+              text = path.read_text()
+              if text.count(anchor) != 1:
+                  raise SystemExit(f'Unexpected MTWiFi source in {path}: {anchor}')
+              path.write_text(text.replace(anchor, anchor + chr(10) + line))
+          iface = schema / 'wireless.iface.json'
+          opts = read(iface)
+          opts['properties']['ieee80211r'] = {'type': 'boolean', 'description': '802.11r Fast Transition'}
+          save(iface, opts)
+          path = schema / 'dat-defs.json'
+          defs = read(path)
+          assert defs['ENC_2_DAT']['sae-mixed'] == ['WPA2PSKWPA3PSK', 'AES']
+          defs['VIF_CFGS']['FtSupport'] = '0'
+          defs['VIF_CFGS']['FtOnly'] = '0'
+          defs['REINSTALL_CFGS'].append('FtSupport')
+          save(path, defs)
+          insert(share / 'ucode/mtwifi/converter.uc', 'set_token("RRMEnable", strict_bool(c.ieee80211k));',
+                 '        set_token("FtSupport", strict_bool(c.ieee80211r));')
+          ui = apps / 'luci-app-mtwifi-cfg/root/usr/share/luci-app-mtwifi-cfg/wireless-mtk.js'
+          text = ui.read_text()
+          anchor = "o = ss.taboption('advanced', form.Flag, 'ieee80211k',"
+          if text.count(anchor) != 1:
+              raise SystemExit('MTWiFi advanced options changed')
+          flag = """o = ss.taboption('advanced', form.Flag, 'ieee80211r', _('802.11r Fast Transition'));
+                              o.depends('mode', 'ap');
+                              o.rmempty = false;
+                              """
+          ui.write_text(text.replace(anchor, flag + anchor))
+          PY
           # Public factory defaults. Only affect newly generated MTWiFi sections.
-          sed -i 's/"type": "mtwifi",/"type": "mtwifi", "disabled": "0",/;s/"ssid": defs.ssid,/"ssid": "upupup",/;s/"encryption": "none"/"encryption": "psk2", "key": "1234567890", "disabled": "0"/' "$radio"
+          sed -i 's/"type": "mtwifi",/"type": "mtwifi", "disabled": "0",/;s/"ssid": defs.ssid,/"ssid": "upupup",/;s/"encryption": "none"/"encryption": "sae-mixed", "ieee80211r": "1", "key": "1234567890", "disabled": "0"/' "$radio"
           grep -F '"type": "mtwifi", "disabled": "0"' "$radio"
           grep -F '"ssid": "upupup"' "$radio"
-          grep -F '"encryption": "psk2", "key": "1234567890", "disabled": "0"' "$radio"
+          grep -F '"encryption": "sae-mixed", "ieee80211r": "1", "key": "1234567890", "disabled": "0"' "$radio"
           cat > files/usr/sbin/tr3000-usb <<'EOF'
           #!/bin/sh
           # MT7981 HNAT and hnat-detect both require a usb/eth/wwan prefix.
@@ -237,7 +280,7 @@ jobs:
           cat > notes.md <<EOF
           仅适用于 Cudy TR3000 V1 128 MB 闪存、112 MiB U-Boot 改版分区。仅限 cudy_tr3000-v1-mtkuboot。请勿用于原厂分区、OpenWrt ITB 分区或 256 MB 版。不要强制跨机型升级。
 
-          MTWiFi、MTK HNAT、按键控制、Argon、F50 USB 联网、IPv6、Nikki 和 Mihomo。全新安装默认开启双频 WiFi，SSID 为 upupup，出厂密码为 1234567890。请在可信环境中访问 192.168.6.1，立即设置管理密码并更换无线密码。
+          MTWiFi、MTK HNAT、按键控制、Argon、F50 USB 联网、IPv6、Nikki 和 Mihomo。全新安装默认开启双频 WiFi、WPA2/WPA3 混合加密和 802.11r，SSID 为 upupup，出厂密码为 1234567890。请在可信环境中访问 192.168.6.1，立即设置管理密码并更换无线密码。
 
           请核对 SHA256SUMS。自动构建，未经实机验证。
           [构建记录](https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)
