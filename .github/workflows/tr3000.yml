@@ -180,7 +180,7 @@ jobs:
           EOF
           cat > files/etc/uci-defaults/zz-tr3000 <<'EOF'
           #!/bin/sh
-          uci set 'system.@system[0].hostname=tr3000'
+          uci set 'system.@system[0].hostname=TR3000'
           uci -q delete network.lan.ipaddr || :
           uci add_list network.lan.ipaddr='192.168.6.1/24' || exit 1
           uci set 'turboacc.config.fastpath=mediatek_hnat' || exit 1
