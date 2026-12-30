@@ -1,4 +1,4 @@
-name: TR3000 V1 25.12 MTK 112M HNAT Nikki Toggle
+name: TR3000 V1 25.12 112M
 on:
   workflow_dispatch:
 permissions:
